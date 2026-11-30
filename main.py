@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from ddl_env import DEFAULT_CONFIG, DDLEnv, derive_claims, load_scenarios
+from fixed_policy import fixed_order_policy
 
 SEED = 42  # 全组固定种子，换种子会导致 README 里的数字对不上
 
@@ -127,6 +128,7 @@ def main():
     policies = {
         "Random": random_policy,
         "Starter Demo": demo_policy,
+        "Fixed Order": fixed_order_policy,
     }
 
     rows = []
