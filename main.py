@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 
 from ddl_env import DEFAULT_CONFIG, DDLEnv, derive_claims, load_scenarios
+from dqn import train_dqn, dqn_policy
 
 SEED = 42  # 全组固定种子，换种子会导致 README 里的数字对不上
 
@@ -124,9 +125,11 @@ def main():
     run_demo_episode(test_scenarios[4])  # test-0004：第一次实验会把结论带偏
 
     # 组员在这里登记策略。函数签名与 random_policy 相同：传入 obs，返回动作。
+    dqn_net = train_dqn()
     policies = {
         "Random": random_policy,
         "Starter Demo": demo_policy,
+        "DQN (fy)": lambda obs: dqn_policy(obs, dqn_net),
     }
 
     rows = []
