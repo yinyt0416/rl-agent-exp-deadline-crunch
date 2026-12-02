@@ -1,3 +1,5 @@
 policy,effective_delivery,quality,claim_accuracy,time_used,compute_used
 Random,0.1667,0.4792,0.4583,41.6667,3.4167
 Starter Demo,0.25,0.6313,0.5417,83.75,7.5833
+DQN (fy),0.25,0.6,0.5,48.3333,3.3333
+Q-learning (ych),0.5,0.7896,0.7083,97.9167,9.0
