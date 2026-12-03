@@ -17,7 +17,6 @@ import pandas as pd
 
 from ddl_env import DEFAULT_CONFIG, DDLEnv, derive_claims, load_scenarios
 from dqn import train_dqn, dqn_policy
-from q_learning import train_q_learning, q_policy
 
 SEED = 42  # 全组固定种子，换种子会导致 README 里的数字对不上
 
@@ -127,13 +126,10 @@ def main():
 
     # 组员在这里登记策略。函数签名与 random_policy 相同：传入 obs，返回动作。
     dqn_net = train_dqn()
-    # 主方案打开辅助奖励。消融实验复用 train_q_learning(use_aux_reward=False)。
-    q_table = train_q_learning(use_aux_reward=True)
     policies = {
         "Random": random_policy,
         "Starter Demo": demo_policy,
         "DQN (fy)": lambda obs: dqn_policy(obs, dqn_net),
-        "Q-learning (ych)": lambda obs: q_policy(obs, q_table),
     }
 
     rows = []
