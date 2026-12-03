@@ -129,11 +129,13 @@ def main():
     dqn_net = train_dqn()
     # 主方案打开辅助奖励。消融实验复用 train_q_learning(use_aux_reward=False)。
     q_table = train_q_learning(use_aux_reward=True)
+    q_table_noaux = train_q_learning(use_aux_reward=False)  # sty(07) 消融：无中间辅助奖励
     policies = {
         "Random": random_policy,
         "Starter Demo": demo_policy,
         "DQN (fy)": lambda obs: dqn_policy(obs, dqn_net),
         "Q-learning (ych)": lambda obs: q_policy(obs, q_table),
+        "Q-learning no-aux (sty)": lambda obs: q_policy(obs, q_table_noaux),
     }
 
     rows = []
