@@ -18,6 +18,7 @@ import pandas as pd
 from ddl_env import DEFAULT_CONFIG, DDLEnv, derive_claims, load_scenarios
 from dqn import train_dqn, dqn_policy
 from q_learning import train_q_learning, q_policy
+from uncertainty_policy import uncertainty_policy
 
 SEED = 42  # 全组固定种子，换种子会导致 README 里的数字对不上
 
@@ -134,6 +135,7 @@ def main():
         "Starter Demo": demo_policy,
         "DQN (fy)": lambda obs: dqn_policy(obs, dqn_net),
         "Q-learning (ych)": lambda obs: q_policy(obs, q_table),
+        "Uncertainty (wxk)": uncertainty_policy,
     }
 
     rows = []
