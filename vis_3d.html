@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>Deadline Crunch</title>
+<style>
+  :root { --ink: #1a1612; --red: #e2401b; --line: rgba(26, 22, 18, .16); }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { overflow: hidden; background: #ece8df; color: var(--ink); user-select: none;
+         font: 13px/1.5 Bahnschrift, "DIN Alternate", "Microsoft YaHei UI", sans-serif; }
+  canvas { position: fixed; inset: 0; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .cap { font-size: 11px; letter-spacing: .22em; opacity: .55; }
+  #hud { position: fixed; left: 40px; top: 30px; bottom: 30px; width: 270px; display: flex; flex-direction: column; pointer-events: none; }
+  #clock { font-size: 172px; font-weight: 300; line-height: .88; letter-spacing: -.04em; margin: 8px 0 2px -9px; font-variant-numeric: tabular-nums; }
+  #gpu { display: flex; gap: 4px; margin: 20px 0 6px; }
+  #gpu i { width: 15px; height: 15px; background: var(--ink); transition: .3s; }
+  #gpu i.off { background: none; box-shadow: inset 0 0 0 1px rgba(26, 22, 18, .3); }
+  #gpu i.pre { background: var(--red); }
+  #say { margin-top: 24px; font-size: 15px; line-height: 1.55; }
+  #say small { display: block; margin: 2px 0 8px; font-size: 12px; opacity: .55; }
+  #say p { font-size: 13px; }
+  #say em { display: block; margin-top: 8px; font-size: 13px; font-style: normal; color: var(--red); }
+  #rule { margin-top: auto; font-size: 12px; line-height: 1.9; }
+  #rule + .cap { margin: 20px 0 8px; }
+  #acts { list-style: none; pointer-events: auto; }
+  #acts li { display: grid; grid-template-columns: 22px 1fr auto; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; transition: .18s; }
+  #acts i { font-style: normal; opacity: .45; }
+  #acts b { font-weight: 500; }
+  #acts span { opacity: .55; font-variant-numeric: tabular-nums; }
+  #acts li:not(.off):hover, #acts li.hit { color: var(--red); padding-left: 10px; }
+  #acts li.off { opacity: .3; cursor: default; }
+  #acts li.ok b::after { content: " ✓"; }
+  #ctl { position: fixed; right: 40px; top: 32px; max-width: calc(100vw - 360px); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 18px; align-items: baseline; pointer-events: none; }
+  #ctl > * { pointer-events: auto; }
+  #ctl select, #ctl button { font: inherit; color: inherit; background: none; border: 0; border-bottom: 1px solid; padding: 2px 0; cursor: pointer; outline: 0; }
+  #ctl button:hover { color: var(--red); }
+  #ctl span { opacity: .55; margin-right: -8px; }
+  kbd { font: inherit; opacity: .45; margin-left: 6px; }
+  #res { flex-basis: 100%; margin-top: 24px; display: grid; grid-template-columns: auto auto; justify-content: end; align-items: baseline; gap: 10px 18px; font-size: 12px; white-space: nowrap; pointer-events: none; }
+  #res b { font-size: 14px; }
+  #res small { font-size: 11px; opacity: .55; }
+  #res u { text-decoration: none; border-bottom: 1px solid; pointer-events: auto; cursor: pointer; }
+  #res u:hover { color: var(--red); }
+  .tag { position: fixed; left: 0; top: 0; white-space: nowrap; pointer-events: none; font-size: 12px; font-weight: 600; }
+  .tag.seg { font-size: 11px; font-weight: 400; letter-spacing: .1em; opacity: .6; }
+  #verdict { position: fixed; right: 40px; bottom: 26px; text-align: right; pointer-events: none; opacity: 0; transform: translateY(24px); }
+  #verdict.on { opacity: 1; transform: none; transition: .7s 1.2s; }
+  #verdict b { display: block; font-size: 112px; font-weight: 300; line-height: .9; letter-spacing: -.04em; }
+  #verdict em { display: inline-block; margin-top: 8px; padding: 3px 4px 3px 14px; font-style: normal; font-size: 24px; letter-spacing: .42em; }
+  #verdict.win em { background: var(--ink); color: #ece8df; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <p class="cap">赶 DDL 模拟 · <span id="sid"></span></p>
+  <div id="clock">0</div>
+  <p class="cap">分钟后截止</p>
+  <div id="gpu"></div>
+  <p class="cap">剩余算力</p>
+  <p id="say"></p>
+  <div id="rule">
+    <p class="cap">交付成功要同时做到</p>
+    <p>模型练好　·　结果整理好　·　报告写完<br>A、B 谁更好判断对　·　截止前提交</p>
+  </div>
+  <p class="cap">动作　鼠标移上去看说明</p>
+  <ol id="acts"></ol>
+</div>
+<div id="ctl">
+  <span>场景</span>
+  <select id="split"><option value="test">test</option><option value="val">val</option><option value="train">train</option></select>
+  <select id="sc"></select>
+  <span>AI 策略</span>
+  <select id="pol"></select>
+  <button id="step">AI 走一步<kbd>空格</kbd></button>
+  <button id="auto">AI 自动玩<kbd>A</kbd></button>
+  <button id="reset">重新开始<kbd>R</kbd></button>
+  <div id="res"></div>
+</div>
+<div id="tags"></div>
+<div id="verdict"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(r => r.json());
+const INK = 0x1a1612, RED = 0xe2401b, OCHRE = 0xc9952b, ASH = 0xa39a8a, CLAY = 0xf7f3ea;
+// 动作 -> [名称, 时间环上的颜色, 完成后对应的 progress 字段, 悬停说明（P0/P1 会换成配置里的训练失败率）]
+const ONE_RUN = "跑一次，得到 A、B 各一个得分。单次结果有运气成分，多跑几次更可靠。";
+const ACTS = {
+  debug: ["排查 bug", INK, "debug_done", "做完之后，训练失败的概率从 P0 降到 P1。"],
+  train: ["训练模型", INK, "model_ready", "模型练好才能跑测试。训练可能失败（没排查 bug 时概率 P0），失败了时间和算力照扣。"],
+  run_normal: ["普通测试", RED, "", ONE_RUN], run_hard: ["困难测试", RED, "", ONE_RUN],
+  organize: ["整理结果", OCHRE, "results_organized", "交付必须做的一步。"],
+  write_report: ["写报告", OCHRE, "report_written", "交付必须做的一步。"],
+  submit: ["提交", INK, "", "立刻结算，并揭晓 A、B 到底谁更好。提交后就不能再改了。"]
+};
+const SAY = {
+  reset: "你在赶 DDL：要在截止前交出报告，并判断方案 A 和 B 谁更好。先做什么？",
+  debug_done: "bug 排查完了，之后训练基本不会失败。",
+  train_success: "模型练好了。现在可以跑测试，看 A 和 B 谁得分高。",
+  train_failed: "训练失败了，这段时间和算力白花了，得重新训练。",
+  experiment_failed: "这次测试出错了，没拿到结果，时间和算力照扣。",
+  results_organized: "结果整理好了。", report_written: "报告写完了。"
+};
+
+(function load(urls) {
+  if (!urls.length) return $("say").textContent = "Three.js 加载失败，请检查网络后刷新。";
+  const s = document.createElement("script");
+  s.src = urls[0]; s.onload = boot; s.onerror = () => load(urls.slice(1));
+  document.head.appendChild(s);
+})(["https://registry.npmmirror.com/three/0.128.0/files/build/three.min.js",
+    "https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js",
+    "https://unpkg.com/three@0.128.0/build/three.min.js"]);
+
+function boot() {
+  const T = THREE, N = 120, R = 7.2, K = 5.5, TAU = Math.PI * 2, clamp = T.MathUtils.clamp;
+  let S = null, busy = false, pre = null, timer = 0, win = false, over = {}, catalog = {}, msg = "";
+  let shown = 0, shake = 0, th = 0, ph = 1.0, rad = 25, vth = 0, drag = null;
+
+  // ---------- 场景：白模 + 一盏随时间移动的太阳 ----------
+  const renderer = new T.WebGLRenderer({ antialias: true }), cv = renderer.domElement;
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+  document.body.prepend(cv);
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera(32, 1, 0.1, 200);
+  scene.add(new T.HemisphereLight(0xffffff, 0xe0d8ca, 0.78));
+  const sun = new T.DirectionalLight(0xffffff, 0.42), dusk = new T.Color(0xff8a4c), bg = new T.Color(), duskBg = new T.Color(0xe6ab84);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.bias = -0.0004;
+  Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 90 });
+  scene.add(sun);
+  const ground = new T.Mesh(new T.PlaneGeometry(300, 300), new T.ShadowMaterial({ opacity: 0.2 }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.receiveShadow = true;
+  scene.add(ground);
+  const fit = () => {
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = innerWidth / innerHeight;
+    // 画面右移：窄窗口居中在左侧文字栏以外的区域；宽窗口少移一些，把右下角留给得分
+    const shift = Math.max(innerWidth * 0.05, Math.min(130, 320 + 0.58 * innerHeight - innerWidth / 2));
+    camera.setViewOffset(innerWidth, innerHeight, -shift, 0, innerWidth, innerHeight);
+  };
+  addEventListener("resize", fit); fit();
+
+  const box = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
+  const clay = color => new T.MeshStandardMaterial({ color, roughness: 0.9 });
+  const mk = (color, sx, sy, sz, x = 0, y = 0, z = 0, parent = scene) => {
+    const m = new T.Mesh(box, clay(color));
+    m.scale.set(sx, sy, sz); m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = true;
+    parent.add(m);
+    return m;
+  };
+  let dt = 1, prev = 0;  // dt：以 60fps 为 1 的帧时长，保证高刷屏上动画速度一致
+  const ease = (obj, key, to, rate = 0.14) => obj[key] += (to - obj[key]) * (1 - Math.pow(1 - rate, dt));
+  const polar = (i, r) => new T.Vector3(r * Math.sin(i / N * TAU), 0, -r * Math.cos(i / N * TAU));
+  const tag = (cls, pos) => { const el = document.createElement("div"); el.className = "tag " + cls; $("tags").appendChild(el); return { el, pos }; };
+
+  // ---------- 时间环：120 根柱子 = 120 分钟 ----------
+  const ring = new T.InstancedMesh(box, clay(0xffffff), N), dummy = new T.Object3D();
+  ring.castShadow = ring.receiveShadow = true;
+  scene.add(ring);
+  const pil = Array.from({ length: N }, (_, i) => ({ h: 0.05, to: 0, at: 0, col: new T.Color(CLAY), pos: polar(i, R) }));
+  const segCol = [];
+  let segs = [], cut = [];
+
+  // ---------- 证据塔：每次实验一块板，朝 A 或 B 伸出 |a-b| ----------
+  const tow = {};
+  [["normal", -3.3], ["hard", 3.3]].forEach(([t, x]) => {
+    const g = new T.Group();
+    g.position.x = x;
+    scene.add(g);
+    mk(INK, 0.03, 0.02, 2.6, 0, 0, 0, g);  // 零线；pin 是观测均值所在位置的细针
+    tow[t] = { g, slabs: [], mean: 0, n: 0, pin: mk(RED, 0.06, 0.001, 0.06, 0, 0, 1.05, g), ...tag("", new T.Vector3(x, 0, 1.7)) };
+    tow[t].pin.castShadow = false;
+    tow[t].el.textContent = ACTS["run_" + t][0];  // 塔下只留名字，详细文字放在右上角
+  });
+
+  // ---------- 产出物：排错底板、模型（一排由大到小的层板）、报告纸 ----------
+  const model = new T.Group(), sheet = new T.Group();
+  model.position.z = -3.6; model.rotation.y = 0.6;
+  sheet.position.z = 4; sheet.rotation.y = 0.25;
+  scene.add(model, sheet);
+  const base = mk(CLAY, 2.5, 0.001, 2.1, 0, 0, 0, model);
+  const layers = [1.7, 1.4, 1.1, 0.8, 0.5].map((s, i) => mk(CLAY, 0.08, 0.001, s, i * 0.42 - 0.84, 0, 0, model));  // scale.z 即层板边长
+  mk(CLAY, 1.6, 0.05, 2.2, 0, 0, 0, sheet);
+  for (let i = 0; i < 4; i++) mk(INK, i < 3 ? 1.1 : 0.6, 0.02, 0.07, i < 3 ? 0 : -0.25, 0.05, -0.7 + i * 0.34, sheet);
+  sheet.scale.setScalar(0.001);
+
+  // ---------- 视角：拖拽旋转（带惯性），滚轮缩放 ----------
+  cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); drag = [e.clientX, e.clientY]; };
+  cv.onpointerup = cv.onpointercancel = () => drag = null;
+  cv.onpointermove = e => {
+    if (!drag || !e.buttons) return drag = null;
+    vth = (drag[0] - e.clientX) * 0.005;
+    ph = clamp(ph + (drag[1] - e.clientY) * 0.004, 0.4, 1.42);
+    drag = [e.clientX, e.clientY];
+  };
+  cv.onwheel = e => rad = clamp(rad + e.deltaY * 0.02, 15, 46);
+
+  // ---------- 状态 -> 画面 ----------
+  const legal = k => S.obs.valid_actions.includes(k);
+  const claims = () => ({ ...S.auto_claims, ...over });
+  const spent = left => Math.round((1 - left / S.config.total_time) * N);  // 剩余分钟 -> 已倒下的柱子数
+  const rows = {};
+
+  function paint(lag) {  // 时间环与算力格；pre 为正在预演的动作
+    const used = spent(S.obs.remaining_time), left = S.obs.remaining_compute, now = performance.now();
+    const cost = pre && legal(pre) && S.config.action_costs[pre];
+    let k = 0;
+    pil.forEach((q, i) => {
+      const hot = cost && i >= used && i < spent(S.obs.remaining_time - cost.time), to = i < used ? (cut[i] ? 0.5 : 0.05) : hot ? 1.8 : 1.3;
+      if (to !== q.to) { q.to = to; q.at = now + k++ * lag; }
+      q.col.setHex(i < used ? segCol[i] : hot ? ACTS[pre][1] : CLAY);
+    });
+    [...$("gpu").children].forEach((el, i) => el.className = i >= left ? "off" : cost && i >= left - cost.compute ? "pre" : "");
+  }
+
+  function help(k) {  // 悬停说明：这一步干什么、花多少、为什么现在不能做
+    const c = S.config.action_costs[k], p = S.obs.progress, pct = x => Math.round(x * 100) + "%";
+    const why = legal(k) || S.obs.done ? "" : p[ACTS[k][2]] ? "已经做过了"
+      : /run/.test(k) && !p.model_ready ? "现在不能做：要先训练好模型" : "现在不能做：剩下的时间或算力不够";
+    return `<b>${ACTS[k][0]}</b><small>${c.time ? `花 ${c.time} 分钟${c.compute ? `、${c.compute} 份算力` : "，不花算力"}` : "不花时间和算力"}</small>` +
+      `<p>${ACTS[k][3].replace("P0", pct(S.config.train_fail_no_debug)).replace("P1", pct(S.config.train_fail_with_debug))}</p><em>${why}</em>`;
+  }
+
+  function label() {  // 右上角的测试摘要与结论（对局中可点击修改）
+    const cl = claims(), fr = S.last_info.final_result, txt = b => b ? "A 更好" : "A 没有更好";
+    let html = "";
+    for (const t in tow) {
+      const w = tow[t], seen = S.obs.observed_results[t];
+      w.n = seen.length;
+      w.mean = seen.reduce((s, x) => s + x.a - x.b, 0) / (w.n || 1);
+      w.pin.material.color.setHex(w.mean > 0 ? RED : INK);
+      w.pin.visible = w.n > 0;
+      html += `<b>${ACTS["run_" + t][0]}</b><p>` +
+        (fr ? `测了 ${w.n} 次，细条是没测到的` : w.n ? `测了 ${w.n} 次，平均 ${w.mean > 0 ? "A" : "B"} 高 ${Math.abs(w.mean).toFixed(2)}` : "还没测过") +
+        (fr ? `<br>你的结论　${txt(fr.claims[t])} ${fr.claims[t] === fr.truth[t] ? "✓" : "✕"}<br>实际结果　${txt(fr.truth[t])}`
+            : `<br>我的结论　<u data-t="${t}">${txt(cl[t])}</u>　<small>点击可改</small>`) + "</p>";
+    }
+    $("res").innerHTML = `<p class="cap">测试结果</p><small>黑 = B 得分高 · 红 = A 得分高</small>${html}`;
+  }
+
+  function apply(st) {
+    S = st; over = {};
+    const o = S.obs, p = o.progress, info = S.last_info, ev = info.event, fr = info.final_result, now = performance.now();
+    $("sid").textContent = S.scenario_id;
+    for (const k in ACTS) rows[k].className = (legal(k) ? "" : "off ") + (p[ACTS[k][2]] ? "ok" : "");
+
+    for (const t in tow) {  // 增量加板：观测到的是宽厚的板；结算后没观测到的以细条落在上面
+      const w = tow[t], n = o.observed_results[t].length, all = S.full_results ? S.full_results[t] : o.observed_results[t];
+      if (all.length < w.slabs.length) { w.slabs.forEach(m => w.g.remove(m)); w.slabs = []; }
+      for (let i = w.slabs.length; i < all.length; i++) {
+        const d = all[i].a - all[i].b, thin = i >= n, len = Math.max(0.08, Math.abs(d) * K);
+        const y = thin ? n * 0.4 + 0.1 + (i - n) * 0.24 : i * 0.4;
+        const m = mk(d > 0 ? RED : INK, len, thin ? 0.12 : 0.36, thin ? 0.4 : 1.5, Math.sign(d) * len / 2, y + 7, 0, w.g);
+        m.visible = false;
+        m.userData = { y, at: now + (thin ? 500 + (i - n) * 90 : 0), jit: thin ? 0 : (Math.random() - 0.5) * 0.5 };
+        w.slabs.push(m);
+      }
+    }
+    label();
+
+    segs.forEach(s => s.el.remove()); segs = []; cut = [];  // 时间环外侧的轨迹标注
+    let m = 0;
+    S.history.forEach(h => {
+      const end = spent(h.remaining_time), bad = /failed/.test(h.event);
+      if (end > m) {
+        cut[m] = true;  // 每段的第一根留成矮桩，当作动作之间的分隔
+        const s = tag("seg", polar((m + end - 1) / 2, R + 1.2));
+        s.el.textContent = ACTS[h.action][0] + (bad ? " ✕" : "");
+        segs.push(s);
+      }
+      for (; m < end; m++) segCol[m] = bad ? ASH : ACTS[h.action][1];
+    });
+
+    const t = (info.action || "").slice(4), last = /^first_result|^result_added/.test(ev) && o.observed_results[t].slice(-1)[0];
+    win = !!(fr && fr.effective_delivery);
+    const lack = ["train", "organize", "write_report"].filter(k => !p[ACTS[k][2]]).map(k => ACTS[k][0]);
+    const why = [fr && fr.claim_accuracy < 1 && "A、B 谁更好判断错了", lack.length && `还缺${lack.join("、")}`].filter(Boolean).join("，");
+    msg = fr
+      ? (ev === "timeout" ? "时间到了还没提交，交付失败。" : win ? "交付成功：按时提交，两组结论都判断对了。" : `交付失败：${why}。`)
+      : last ? `${ACTS[info.action][0]}第 ${p.tests_run[t]} 次：A 得 ${last.a.toFixed(2)}，B 得 ${last.b.toFixed(2)}，这次 ${last.a > last.b ? "A" : "B"} 高。${info.flipped.length && p.tests_run[t] > 1 ? "算上之前的，结论反过来了。" : ""}`
+      : SAY[ev] || "";
+    $("say").innerHTML = msg;
+    $("verdict").className = fr ? (win ? "on win" : "on") : "";
+    if (fr) $("verdict").innerHTML = `<p class="cap">得分（满分 1）</p><b>${fr.quality.toFixed(2)}</b><em>${win ? "交付成功" : "交付失败"}</em>`;
+    if (/failed|timeout/.test(ev)) shake = 0.6;
+    if (ev === "train_failed") layers.forEach(m => m.scale.y = m.scale.z * 1.1);  // 弹起一下再塌回去
+    paint(ev === "reset" ? 5 : 14);
+  }
+
+  // ---------- 交互 ----------
+  async function act(k) {
+    if (busy || !S || !legal(k)) return;
+    busy = true;
+    try { apply(await post("/api/step", { action: k === "submit" ? { name: k, claims: claims() } : k })); }
+    finally { busy = false; }
+  }
+  async function ai() {  // 策略先“指”出它选的动作（预演），再落子
+    if (busy || !S || S.obs.done) return stop();
+    busy = true;
+    try {
+      const st = await post("/api/ai_step", { policy: $("pol").value }), k = st.last_info.action;
+      pre = k; paint(0); rows[k].classList.add("hit");
+      await new Promise(r => setTimeout(r, 420));
+      pre = null; apply(st);
+    } catch (e) { stop(); throw e; }
+    finally { busy = false; }
+    if (S.obs.done) stop();
+  }
+  const stop = () => { clearInterval(timer); timer = 0; $("auto").firstChild.textContent = "AI 自动玩"; };
+  const auto = () => timer ? stop() : (timer = setInterval(ai, 1200), $("auto").firstChild.textContent = "暂停", ai());
+  const reset = () => { stop(); post("/api/reset", { split: $("split").value, index: +$("sc").value }).then(apply); };
+  const fill = idx => { $("sc").innerHTML = catalog[$("split").value].map(s => `<option value="${s.index}">${s.id}</option>`).join(""); $("sc").value = idx; };
+
+  $("step").onclick = ai; $("auto").onclick = auto; $("reset").onclick = reset;
+  $("split").onchange = () => { fill(0); reset(); };
+  $("sc").onchange = reset;
+  addEventListener("click", e => {
+    const t = e.target.dataset.t;
+    if (t && !busy) { over[t] = !claims()[t]; label(); }
+    if (e.target.closest("button")) document.activeElement.blur();
+  });
+  addEventListener("change", e => e.target.blur());
+  addEventListener("keydown", e => {
+    if (e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey) return;
+    const k = Object.keys(ACTS)[+e.key - 1];
+    if (k) act(k);
+    else if (e.key === " ") { e.preventDefault(); ai(); }
+    else if (e.key === "a") auto();
+    else if (e.key === "r") reset();
+  });
+
+  fetch("/api/init").then(r => r.json()).then(d => {
+    catalog = d.catalog;
+    $("pol").innerHTML = d.policies.map(p => `<option>${p}</option>`).join("");
+    $("split").value = d.state.split;
+    fill(d.state.index);
+    $("gpu").innerHTML = "<i></i>".repeat(d.state.config.total_compute);
+    Object.keys(ACTS).forEach((k, i) => {
+      const c = d.state.config.action_costs[k], li = rows[k] = document.createElement("li");
+      li.innerHTML = `<i>${i + 1}</i><b>${ACTS[k][0]}</b><span>${c.time ? `${c.time} 分钟${c.compute ? ` · ${c.compute} 算力` : ""}` : "立即结算"}</span>`;
+      li.onclick = () => act(k);
+      li.onmouseenter = () => { pre = k; paint(0); $("say").innerHTML = help(k); };
+      li.onmouseleave = () => { pre = null; paint(0); $("say").innerHTML = msg; };
+      $("acts").appendChild(li);
+    });
+    apply(d.state);
+  });
+
+  // ---------- 每帧 ----------
+  const v = new T.Vector3();
+  (function frame(now) {
+    requestAnimationFrame(frame);
+    if (!S) return;
+    const p = S.obs.progress;
+    dt = Math.min(3, (now - prev) / 16.7); prev = now;
+    shown = ease({ v: shown }, "v", S.obs.remaining_time, 0.06);
+    $("clock").textContent = Math.round(shown);
+
+    const f = shown / S.config.total_time, el = (9 + 56 * f) * Math.PI / 180, az = 2.3 - 3.1 * f;  // 日晷：剩余时间决定太阳高度与方位
+    sun.position.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)).multiplyScalar(40);
+    sun.color.set(0xffffff).lerp(dusk, 1 - f);
+    renderer.setClearColor(bg.set(0xece8df).lerp(duskBg, (1 - f) ** 2));
+
+    th += vth * dt; vth *= Math.pow(0.93, dt); shake *= Math.pow(0.88, dt);
+    const a = th + 0.07 * Math.sin(now * 0.00025), d = rad * Math.max(1.05, 1.35 * innerHeight / Math.max(240, innerWidth - 360));  // 轻微摇摆；左侧文字栏以外放不下时自动拉远
+    camera.position.set(d * Math.sin(ph) * Math.sin(a) + (Math.random() - 0.5) * shake, d * Math.cos(ph) + 1, d * Math.sin(ph) * Math.cos(a));
+    camera.lookAt(0, 1, 0);
+
+    pil.forEach((q, i) => {
+      if (now > q.at) ease(q, "h", q.to + (win && q.to > 1 ? 0.5 * Math.sin(now * 0.005 - i * 0.3) : 0), 0.16);
+      dummy.position.copy(q.pos); dummy.rotation.y = -i / N * TAU; dummy.scale.set(0.16, q.h, 0.6); dummy.updateMatrix();
+      ring.setMatrixAt(i, dummy.matrix); ring.setColorAt(i, q.col);
+    });
+    ring.instanceMatrix.needsUpdate = ring.instanceColor.needsUpdate = true;
+
+    for (const t in tow) {
+      const w = tow[t];
+      w.slabs.forEach(m => {
+        if (now < m.userData.at) return;
+        m.visible = true;
+        ease(m.position, "y", m.userData.y, 0.2);
+        ease(m.rotation, "y", p.results_organized ? 0 : m.userData.jit);  // “整理结果”真的会把板码齐
+      });
+      ease(w.pin.position, "x", w.mean * K);
+      ease(w.pin.scale, "y", w.n ? w.n * 0.4 + 0.5 : 0.001);
+    }
+    ease(base.scale, "y", p.debug_done ? 0.14 : 0.001);
+    base.visible = base.scale.y > 0.01;
+    layers.forEach((m, i) => {
+      ease(m.scale, "y", p.model_ready ? m.scale.z : 0.001, 0.14 - i * 0.02);  // 逐层升起/塌落
+      m.position.y = base.scale.y;
+      m.visible = m.scale.y > 0.01;
+    });
+    sheet.scale.setScalar(ease(sheet.scale, "x", p.report_written ? 1 : 0.001, 0.12));
+
+    Object.values(tow).concat(segs).forEach(({ el, pos }) => {
+      v.copy(pos).project(camera);
+      el.style.transform = `translate(-50%, 0) translate(${(v.x + 1) * innerWidth / 2}px, ${(1 - v.y) * innerHeight / 2}px)`;
+    });
+    renderer.render(scene, camera);
+  })(0);
+}
+</script>
+</body>
+</html>
