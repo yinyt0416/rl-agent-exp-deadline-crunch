@@ -19,6 +19,7 @@ from ddl_env import DEFAULT_CONFIG, DDLEnv, derive_claims, load_scenarios
 from dqn import train_dqn, dqn_policy
 from q_learning import train_q_learning, q_policy
 from fixed_policy import fixed_order_policy
+from uncertainty_policy import uncertainty_policy
 
 SEED = 42  # 全组固定种子，换种子会导致 README 里的数字对不上
 
@@ -138,6 +139,7 @@ def main():
         "Q-learning (ych)": lambda obs: q_policy(obs, q_table),
         "Q-learning no-aux (sty)": lambda obs: q_policy(obs, q_table_noaux),
         "Fixed Order (tsm)": fixed_order_policy,
+        "Uncertainty (wxk)": uncertainty_policy,
     }
 
     rows = []
