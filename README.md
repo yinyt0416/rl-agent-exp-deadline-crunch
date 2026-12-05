@@ -88,3 +88,23 @@ uv run vis_3d.py
 - 启动时会训练 DQN 和两版 Q-learning 一次；右上角可切换全部七种策略。交互演示只开放 train / val，test 留给批量最终评测。
 - 可拖拽旋转、滚轮缩放；点击工位亲自操作，或用右上角 **AI 单步 / 自动播放** 看策略决策。
 - 提交后揭晓隐藏真值，未跑完的实验以半透明柱显示。页面需联网加载 Three.js。
+
+## 5. 单文件提交版
+
+课程最终提交使用 [`final_project.py`](final_project.py)。它把环境、44 个内嵌场景（train/val/test）、Q-learning 主方法、评测和绘图合并在一个文件中，不依赖仓库中的其他 `.py` 文件，也不使用 RAG 或大模型 API。正式报告方法为“表格 Q-learning + 中间辅助奖励”；其他方法仅用于前期对照和设计参考。
+
+### 运行方式
+
+先安装官方 uv（Windows 可使用 `winget install --id astral-sh.uv -e`），然后在仓库目录执行：
+
+```powershell
+uv run final_project.py
+```
+
+首次运行时 uv 会根据文件顶部的脚本元数据自动准备 Python 环境并安装 `numpy`、`matplotlib`。也可以指定随机种子、训练轮数和输出目录：
+
+```powershell
+uv run final_project.py --seed 42 --episodes 500 --output output_final_project
+```
+
+程序会重新训练主方法，并在 `output_final_project/` 生成 `summary.csv`、`episodes_test.csv`、`q_table_aux.json`、`figure1.png`、`learning_curve.png` 等结果文件。`summary.csv` 汇报有效交付、质量、结论正确率、任务完成率、时间、算力和超时情况；图表用于检查训练曲线和最终评测。
