@@ -14,25 +14,43 @@ import numpy as np
 
 from ddl_env import DEFAULT_CONFIG, DDLEnv, derive_claims, load_scenarios
 from main import SEED, demo_policy, random_policy
+from dqn import dqn_policy, train_dqn
+from q_learning import q_policy, train_q_learning
+from fixed_policy import fixed_order_policy
+from uncertainty_policy import uncertainty_policy
 
 POLICIES = {
     "Starter Demo": demo_policy,
     "Random": random_policy,
+    "Fixed Order (tsm)": fixed_order_policy,
+    "Uncertainty (wxk)": uncertainty_policy,
 }
+
+
+def load_trained_policies():
+    """启动服务时训练一次，后续交互复用同一批模型。"""
+    dqn_net = train_dqn()
+    q_table = train_q_learning(use_aux_reward=True)
+    q_table_noaux = train_q_learning(use_aux_reward=False)
+    POLICIES.update({
+        "DQN (fy)": lambda obs: dqn_policy(obs, dqn_net),
+        "Q-learning (ych)": lambda obs: q_policy(obs, q_table),
+        "Q-learning no-aux (sty)": lambda obs: q_policy(obs, q_table_noaux),
+    })
 
 
 class LabSession:
     def __init__(self):
-        self.splits = {s: load_scenarios(s) for s in ("test", "val", "train")}
-        self.split = "test"
-        self.index = 4  # 默认 test-0004：第1次运行假阳性、第3次反转，适合直观演示
+        self.splits = {s: load_scenarios(s) for s in ("val", "train")}
+        self.split = "val"
+        self.index = 0
         self.env = None
         self.history = []
         self.last_info = {"event": "reset"}
         self.reset(self.split, self.index)
 
-    def reset(self, split="test", index=0):
-        self.split = split if split in self.splits else "test"
+    def reset(self, split="val", index=0):
+        self.split = split if split in self.splits else "val"
         scenarios = self.splits[self.split]
         self.index = max(0, min(int(index), len(scenarios) - 1))
         random.seed(SEED)
@@ -131,7 +149,7 @@ class VisHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0"))
         body = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
         if self.path == "/api/reset":
-            self._send_json(SESSION.reset(body.get("split", "test"), body.get("index", 0)))
+            self._send_json(SESSION.reset(body.get("split", "val"), body.get("index", 0)))
         elif self.path == "/api/step":
             self._send_json(SESSION.step(body.get("action")))
         elif self.path == "/api/ai_step":
@@ -149,6 +167,7 @@ def pick_port(start=8765):
 
 
 def main():
+    load_trained_policies()
     port = pick_port(8765)
     server = ThreadingHTTPServer(("127.0.0.1", port), VisHandler)
     url = f"http://127.0.0.1:{port}"

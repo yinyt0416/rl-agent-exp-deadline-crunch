@@ -76,10 +76,19 @@ def evaluate_policy(policy, scenarios):
         while not obs["done"]:
             obs, _, _, info = env.step(policy(obs))
         res = info["final_result"]
+        progress = obs["progress"]
+        tasks_completed = sum((
+            progress["model_ready"],
+            progress["tests_run"]["normal"] > 0,
+            progress["tests_run"]["hard"] > 0,
+            progress["results_organized"],
+            progress["report_written"],
+        ))
         rows.append({
             "effective_delivery": int(res["effective_delivery"]),
             "quality": res["quality"],
             "claim_accuracy": res["claim_accuracy"],
+            "tasks_completed": tasks_completed,
             "time_used": DEFAULT_CONFIG["total_time"] - obs["remaining_time"],
             "compute_used": DEFAULT_CONFIG["total_compute"] - obs["remaining_compute"],
         })
@@ -93,19 +102,17 @@ def save_results(summary_df):
     out_dir.mkdir(exist_ok=True)
     summary_df.to_csv(out_dir / "summary.csv", index=False, encoding="utf-8")
 
-    fig, axes = plt.subplots(1, 2, figsize=(10, 4))
+    fig, axes = plt.subplots(1, 2, figsize=(15, 5))
     metrics = ["effective_delivery", "quality", "claim_accuracy"]
     x = np.arange(len(metrics))
-    width = 0.35
+    width = 0.8 / len(summary_df)
 
     for i, (_, row) in enumerate(summary_df.iterrows()):
         vals = [row[m] for m in metrics]
-        bars = axes[0].bar(x + (i - (len(summary_df) - 1) / 2) * width, vals, width=width, label=row["policy"])
-        for b, v in zip(bars, vals):
-            axes[0].text(b.get_x() + b.get_width() / 2, v + 0.02, f"{v:.2f}", ha="center", fontsize=8.5)
+        axes[0].bar(x + (i - (len(summary_df) - 1) / 2) * width, vals, width=width, label=row["policy"])
     axes[0].set_xticks(x, ["Effective\nDelivery", "Submission\nQuality", "Claim\nAccuracy"])
     axes[0].set(ylim=(0, 1.05), ylabel="Score / Rate", title="Test Metrics (12 Scenarios)")
-    axes[0].legend()
+    axes[0].legend(loc="upper center", bbox_to_anchor=(0.5, -0.19), ncol=3, fontsize=8)
     axes[0].grid(axis="y", alpha=0.3)
 
     axes[1].bar(summary_df["policy"], summary_df["time_used"], width=0.45, color="#4C78A8")
@@ -113,6 +120,9 @@ def save_results(summary_df):
     axes[1].set(ylim=(0, 135), ylabel="Minutes", title="Avg Simulated Time Used")
     axes[1].legend()
     axes[1].grid(axis="y", alpha=0.3)
+    axes[1].tick_params(axis="x", labelrotation=35, labelsize=8)
+    for label in axes[1].get_xticklabels():
+        label.set_horizontalalignment("right")
 
     fig.tight_layout()
     fig.savefig(out_dir / "figure1.png", dpi=150)
@@ -125,20 +135,27 @@ def main():
     np.random.seed(SEED)
 
     test_scenarios = load_scenarios("test")
-    run_demo_episode(test_scenarios[4])  # test-0004：第一次实验会把结论带偏
+    run_demo_episode(load_scenarios("val")[0])
 
     # 组员在这里登记策略。函数签名与 random_policy 相同：传入 obs，返回动作。
+    training_seconds = {}
+    train_start = time.perf_counter()
     dqn_net = train_dqn()
+    training_seconds["DQN (fy)"] = time.perf_counter() - train_start
     # 主方案打开辅助奖励。消融实验复用 train_q_learning(use_aux_reward=False)。
+    train_start = time.perf_counter()
     q_table = train_q_learning(use_aux_reward=True)
+    training_seconds["Q-learning (ych)"] = time.perf_counter() - train_start
+    train_start = time.perf_counter()
     q_table_noaux = train_q_learning(use_aux_reward=False)  # sty(07) 消融：无中间辅助奖励
+    training_seconds["Q-learning no-aux (sty)"] = time.perf_counter() - train_start
     policies = {
         "Random": random_policy,
         "Starter Demo": demo_policy,
         "DQN (fy)": lambda obs: dqn_policy(obs, dqn_net),
         "Q-learning (ych)": lambda obs: q_policy(obs, q_table),
-        "Q-learning no-aux (sty)": lambda obs: q_policy(obs, q_table_noaux),
         "Fixed Order (tsm)": fixed_order_policy,
+        "Q-learning no-aux (sty)": lambda obs: q_policy(obs, q_table_noaux),
         "Uncertainty (wxk)": uncertainty_policy,
     }
 
@@ -146,7 +163,11 @@ def main():
     for name, fn in policies.items():
         random.seed(SEED)  # 每个策略都从同一个种子开始，随机基线才可复现
         np.random.seed(SEED)
-        rows.append({"policy": name, **evaluate_policy(fn, test_scenarios)})
+        rows.append({
+            "policy": name,
+            **evaluate_policy(fn, test_scenarios),
+            "training_seconds": round(training_seconds.get(name, 0.0), 4),
+        })
 
     summary_df = pd.DataFrame(rows)
     save_results(summary_df)

@@ -89,7 +89,7 @@ def uncertainty_policy(obs):
         action_compute = ACTION_COSTS[action]["compute"]
 
         # 实验后必须仍有足够时间完成交付。
-        if remaining_time < action_time + reserve_time:
+        if remaining_time <= action_time + reserve_time:
             continue
 
         # 检查剩余算力。

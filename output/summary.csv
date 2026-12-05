@@ -1,5 +1,8 @@
-policy,effective_delivery,quality,claim_accuracy,time_used,compute_used
-Random,0.1667,0.4792,0.4583,41.6667,3.4167
-Starter Demo,0.25,0.6313,0.5417,83.75,7.5833
-DQN (fy),0.25,0.6,0.5,48.3333,3.3333
-Q-learning (ych),0.5,0.7896,0.7083,97.9167,9.0
+policy,effective_delivery,quality,claim_accuracy,tasks_completed,time_used,compute_used,training_seconds
+Random,0.1667,0.4792,0.4583,2.5,41.6667,3.4167,0.0
+Starter Demo,0.25,0.6313,0.5417,4.0833,83.75,7.5833,0.0
+DQN (fy),0.25,0.6,0.5,3.0,48.3333,3.3333,11.2217
+Q-learning (ych),0.5,0.7896,0.7083,4.9167,97.9167,9.0,0.6381
+Fixed Order (tsm),0.5,0.7729,0.6667,4.9167,104.5833,10.0,0.0
+Q-learning no-aux (sty),0.25,0.6688,0.5417,4.4167,78.75,6.8333,0.556
+Uncertainty (wxk),0.5,0.7729,0.6667,4.9167,104.5833,9.6667,0.0
